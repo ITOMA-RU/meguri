@@ -1,6 +1,6 @@
 /* 電波がなくても開けるように、アプリの部品をiPhoneの中に置く。中身を変えたら V を上げる(tools/stamp.js が書き換える)
    文字の読み取りの部品(約33MB)は大きいので、ios.js が進み具合を見せながら別に入れる */
-const V='c700f71967',APP='app-'+V,OCR='ocr-1';
+const V='65aced9691',APP='app-'+V,OCR='ocr-1';
 const LIST=[];
 /* パスワード式で公開する時は、tools/lock.js が LOCK を 1 にし、部品を1つの暗号文 app.enc にまとめる。最初は lock.html が開いてしまっておく。
    新しい版は、lock.html が置いた鍵 (Cache の lock-1) を使って、ここで開く */
@@ -23,5 +23,5 @@ self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.me
   if(p==='mark.js'||p==='app.enc')return;
   /* パスワードを入れ直す画面 */
   if(LOCK&&e.request.mode==='navigate'&&u.search==='?unlock')return;
-  e.respondWith((async()=>{const k=p===''||p==='index.html'||e.request.mode==='navigate'?registration.scope:registration.scope+p,look=async()=>await(await caches.open(APP)).match(k)||await(await caches.open(OCR)).match(k);let r=await look();
+  e.respondWith((async()=>{const k=p===''||p==='index.html'||e.request.mode==='navigate'?registration.scope:registration.scope+p,look=async()=>await(await caches.open(APP)).match(k)||await(await caches.open(OCR)).match(k)/* 新しい版に入れ替わる最中は、この版の部品が先に片付いていることがある。その時は新しい方を返す */||await caches.match(k);let r=await look();
     if(!r&&LOCK&&k===registration.scope)try{await unpack();r=await look()}catch(x){}return r||fetch(e.request)})())});
