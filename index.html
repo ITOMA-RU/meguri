@@ -15,33 +15,47 @@ img{width:84px;height:84px;border-radius:22px}h1{font-size:23px;margin:14px 0 6p
 label{display:block;font-size:14px;color:var(--sub);margin-bottom:6px}
 input{width:100%;height:54px;border:1px solid var(--ol);border-radius:14px;background:transparent;color:var(--ink);font:18px ui-monospace,Menlo,monospace;padding:0 14px}input:focus{outline:2px solid var(--pri);outline-offset:-1px}
 button{width:100%;min-height:52px;border:0;border-radius:26px;font:600 16px system-ui,-apple-system,sans-serif;background:var(--pri);color:var(--onp);margin-top:14px}button.t{background:var(--sc);color:var(--osc)}button:disabled{opacity:.55}
-#er{color:var(--err);font-size:14px;margin:10px 0 0}
+#er{color:var(--err);font-size:14px;margin:10px 0 0}#dt{color:var(--sub);font-size:12px;margin:6px 0 0;overflow-wrap:anywhere}
 </style></head><body><main>
 <img src="icon-180.png" alt=""><h1>サークル巡りマップ</h1>
 <div id="add" hidden><p class="sub">ホーム画面に追加して使います。パスワードは、追加した後に入れます。</p><div class="card"><ol><li>Safariの共有ボタン（四角から上向きの矢印）を押す<br><span class="sub">見あたらない時は「…」の中の「共有」です</span></li><li>「ホーム画面に追加」を押す<br><span class="sub">「Webアプリとして開く」は入れたままにします</span></li><li>右上の「追加」を押す</li><li>ホーム画面の「サークル巡り」を、<b>電波のある所で開き、パスワードを入れる</b><br><span class="sub">「オフラインの準備ができました」と出たら完了です（約34MB）</span></li></ol></div><button class="t" id="try">追加せずに試してみる</button></div>
-<form id="f" hidden><p class="sub">パスワードを知っている人だけが使えます。入れるのは最初の1回だけです。</p><div class="card"><label for="pw">パスワード</label><input id="pw" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><p id="er" role="alert" hidden></p><button id="go">開く</button></div></form>
+<form id="f" hidden><p class="sub">パスワードを知っている人だけが使えます。入れるのは最初の1回だけです。</p><div class="card"><label for="pw">パスワード</label><input id="pw" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><p id="er" role="alert" hidden></p><p id="dt" hidden></p><button id="go">開く</button></div></form>
 <noscript>JavaScript を入れてください。</noscript></main>
 <script>
 (function(){'use strict';
-const $=i=>document.getElementById(i),enc=new TextEncoder;
-const er=t=>{$('er').textContent=t||'';$('er').hidden=!t},form=()=>{$('add').hidden=true;$('f').hidden=false};
-const re=location.search==='?unlock';
+/* Safari は、暗号の鍵を IndexedDB に入れて Service Worker で使うと失敗することがある。
+   そのため、暗号を開くのと部品をしまうのはこの画面で行い、鍵はただの32文字分のデータとして Cache に置く。sw.js は、しまってある物を返すだけでよい */
+const $=i=>document.getElementById(i),BASE=new URL('./',location.href.split(/[?#]/)[0]).href,KEY=BASE+'__key',ERR=BASE+'__err',re=location.search==='?unlock';
+const ss=(k,v)=>{try{if(v===undefined)return sessionStorage.getItem(k);v===null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch(e){return null}};
+const form=()=>{$('add').hidden=true;$('f').hidden=false};
+const er=(t,d)=>{$('er').textContent=t||'';$('er').hidden=!t;$('dt').textContent=d||'';$('dt').hidden=!d};
+let step=0;const say=(n,t)=>{step=n;$('go').textContent=t},say0=()=>{$('go').disabled=false;$('go').textContent='開く'};
+const bad=(t,e)=>Object.assign(Error(t),{why:e?(e.name||'')+' '+(e.message||e):''}),lim=(p,ms)=>Promise.race([p,new Promise((z,x)=>setTimeout(()=>x(Error('時間切れ')),ms))]),sleep=t=>new Promise(z=>setTimeout(z,t));
 /* tools/lock.js と同じ整え方。大文字・全角・空白・ハイフンのちがいは気にしない */
-const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\-\u2010-\u2015\u2212]/g,'');
-const kv=f=>new Promise((z,x)=>{const r=indexedDB.open('circle-map',1);r.onupgradeneeded=()=>['kv','img','ocr'].forEach(s=>r.result.createObjectStore(s));r.onerror=()=>x(r.error);r.onsuccess=()=>{const d=r.result,t=d.transaction('kv','readwrite');f(t.objectStore('kv'));t.oncomplete=()=>{d.close();z()};t.onabort=t.onerror=()=>{d.close();x(t.error)}}});
-const u8=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-async function key(pw,h){const k=await crypto.subtle.importKey('raw',enc.encode(norm(pw)),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:u8(h.salt),iterations:h.iter},k,{name:'AES-GCM',length:256},false,['decrypt'])}
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\-\u2010-\u2015\u2212]/g,''),u8=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const derive=async(pw,h)=>new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:u8(h.salt),iterations:h.iter},await crypto.subtle.importKey('raw',new TextEncoder().encode(norm(pw)),'PBKDF2',false,['deriveBits']),256));
+const saved=async()=>{const r=await(await caches.open('lock-1')).match(KEY);return r?new Uint8Array(await r.arrayBuffer()):null};
 async function unlock(pw){
-  let b;try{const r=await fetch('app.enc?'+Date.now(),{cache:'no-store'});if(!r.ok||/text\/html/.test(r.headers.get('content-type')||''))throw 0;b=new Uint8Array(await r.arrayBuffer())}catch(e){throw Error('読み込めませんでした。電波のある所で、もう一度お試しください。')}
-  const n=b.indexOf(10),head=b.subarray(0,n),h=JSON.parse(new TextDecoder().decode(head)),k=await key(pw,h);
-  try{await crypto.subtle.decrypt({name:'AES-GCM',iv:u8(h.iv),additionalData:head},k,b.subarray(n+1))}catch(e){throw Error('パスワードがちがいます。')}
-  try{await kv(s=>{s.put(k,'key');s.delete('relock')})}catch(e){throw Error('この端末に保存できませんでした。プライベートブラウズをやめて開いてください。')}
-  const r=await navigator.serviceWorker.register('sw.js');if(r.active&&!r.installing)await r.update().catch(()=>{});
-  const w=r.installing||r.waiting;if(w)await new Promise((z,x)=>{const f=()=>{if(w.state==='activated')z();else if(w.state==='redundant')x(Error('用意ができませんでした。少し待って、もう一度お試しください。'))};w.addEventListener('statechange',f);f()});
-  location.replace('./')}
-$('f').onsubmit=async e=>{e.preventDefault();const v=$('pw').value;if(!norm(v)){er('パスワードを入れてください。');return}er();$('go').disabled=true;$('go').textContent='確認しています…';try{await unlock(v)}catch(e){er(e&&e.message||'開けませんでした。');$('go').disabled=false;$('go').textContent='開く'}};
-$('try').onclick=()=>{try{sessionStorage.setItem('cm-try','1')}catch(e){}form();$('pw').focus()};
-if(!window.crypto||!crypto.subtle||!navigator.serviceWorker){form();er('この開き方では使えません。プライベートブラウズをやめるか、Safariで開いてください。');$('go').disabled=true}
-else if(navigator.standalone===false&&!re)$('add').hidden=false;else form();
+  say(1,'読み込んでいます…');let b;try{b=await lim((async()=>{const r=await fetch('app.enc?'+Date.now(),{cache:'no-store'});if(!r.ok||/text\/html/.test(r.headers.get('content-type')||''))throw Error(r.status);return new Uint8Array(await r.arrayBuffer())})(),60000)}catch(e){throw bad('読み込めませんでした。電波のある所で、もう一度お試しください。',e)}
+  say(2,'確認しています…');const n=b.indexOf(10),head=b.subarray(0,n),h=JSON.parse(new TextDecoder().decode(head));let raw,k;try{raw=pw===null?await saved():await derive(pw,h);k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt'])}catch(e){throw bad('この端末では確認できませんでした。',e)}
+  let p;try{p=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:u8(h.iv),additionalData:head},k,b.subarray(n+1)))}catch(e){throw bad(pw===null?'パスワードが変わりました。新しいパスワードを入れてください。':'パスワードがちがいます。')}
+  say(3,'端末に入れています…');try{await lim((async()=>{const m=new DataView(p.buffer).getUint32(0,true),c=await caches.open('app-'+h.v),L=[];let at=4+m;for(const[name,type,len]of JSON.parse(new TextDecoder().decode(p.subarray(4,4+m)))){L.push([name==='./'?BASE:BASE+name,type,at,len]);at+=len}
+      /* 画面(先頭)は最後に入れる。これがあれば、全部そろっている */
+      for(const[u,type,at,len]of L.slice(1).concat([L[0]]))await c.put(u,new Response(p.slice(at,at+len),{headers:{'content-type':type}}));
+      const l=await caches.open('lock-1');await l.put(KEY,new Response(raw));await l.delete(BASE+'__relock');await l.delete(ERR)})(),30000)}catch(e){throw bad('この端末に入れられませんでした。空き容量と、プライベートブラウズでないことを確かめてください。',e)}
+  say(4,'用意しています…');let r;try{r=await lim(navigator.serviceWorker.register('sw.js'),20000)}catch(e){throw bad('用意ができませんでした。Safariで開いているか確かめてください。',e)}
+  if(r.active&&!r.installing&&!r.waiting)await lim(r.update(),15000).catch(()=>{});
+  for(let i=0;i<150;i++){if(r.active&&r.active.state==='activated'&&!r.installing&&!r.waiting)break;if(!r.active&&!r.installing&&!r.waiting&&i>10)break;await sleep(200)}
+  if(!r.active){const x=await(await caches.open('lock-1')).match(ERR);throw bad('用意ができませんでした。1分ほど待って、もう一度お試しください。',Error(x?await x.text():'worker '+((r.installing||r.waiting||{}).state||'なし')))}
+  say(5,'開いています…');ss('cm-go','1');location.replace(ss('cm-re')?'./?r='+Date.now():'./');await sleep(8000);throw bad('画面を切り替えられませんでした。アプリを一度閉じて、開き直してください。')}
+const info=async()=>{let s='なし';try{const r=await navigator.serviceWorker.getRegistration();if(r)s=(r.active||r.waiting||r.installing||{}).state}catch(e){s='不可'}const v=/(?:OS|Android|Version)[ \/]([\d_.]+)/.exec(navigator.userAgent);return[v?v[0].replace(/_/g,'.'):'',navigator.standalone===true||matchMedia('(display-mode: standalone)').matches?'アプリ':'ブラウザ','sw '+s+(navigator.serviceWorker&&navigator.serviceWorker.controller?'+':'')].join(' / ')};
+async function go(pw){er();$('go').disabled=true;try{await unlock(pw)}catch(e){const w=e&&e.why!==undefined?e.why:String(e&&(e.name+' '+e.message)||e);er(e&&e.why!==undefined?e.message:'開けませんでした。',w||step>2?`E${step} ${w} / ${await info()}`:'');say0()}}
+$('f').onsubmit=e=>{e.preventDefault();const v=$('pw').value;if(!norm(v)){er('パスワードを入れてください。');return}$('pw').blur();go(v)};
+$('try').onclick=()=>{ss('cm-try','1');form();$('pw').focus()};
+(async()=>{
+if(!window.crypto||!crypto.subtle||!navigator.serviceWorker||!window.caches){form();er('この開き方では使えません。LINEなどの中で開いた時は、Safariで開き直してください。プライベートブラウズでも使えません。','E0 '+await info());$('go').disabled=true;return}
+let k=null;try{k=re?null:await lim(saved(),4000)}catch(e){}
+if(k){form();if(ss('cm-go')){/* 用意はできたのに、またこの画面が出た */ss('cm-go',null);const n=+ss('cm-re')||0;if(n<1){ss('cm-re','1');go(null)}else{ss('cm-re',null);er('用意はできましたが、アプリの画面に切り替わりませんでした。アプリを一度閉じて、開き直してください。','E5 '+await info())}}else go(null);return}
+if(navigator.standalone===false&&!re)$('add').hidden=false;else form()})();
 })();
 </script></body></html>
