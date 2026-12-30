@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="サークル巡り"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#e9efee" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1a2120" media="(prefers-color-scheme: dark)">
+<title>サークル巡りマップ</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<style>
+:root{--pri:#006a66;--onp:#fff;--sc:#cce8e5;--osc:#324b49;--bg:#e9efee;--card:#f4fbf9;--ink:#161d1c;--sub:#3f4948;--ol:#6f7978;--err:#ba1a1a}
+@media(prefers-color-scheme:dark){:root{--pri:#80d5cf;--onp:#003735;--sc:#324b49;--osc:#cce8e5;--bg:#1a2120;--card:#343a3a;--ink:#dde4e2;--sub:#bec9c7;--ol:#889391;--err:#ffb4ab}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,sans-serif}[hidden]{display:none!important}
+main{max-width:430px;margin:auto;padding:calc(env(safe-area-inset-top) + 40px) 22px calc(env(safe-area-inset-bottom) + 24px);text-align:center}
+img{width:84px;height:84px;border-radius:22px}h1{font-size:23px;margin:14px 0 6px}p{margin:0 0 14px}.sub{color:var(--sub);font-size:14px}
+.card{background:var(--card);border-radius:24px;padding:18px 18px 18px;text-align:left}ol{margin:0;padding-left:1.5em}li+li{margin-top:10px}
+label{display:block;font-size:14px;color:var(--sub);margin-bottom:6px}
+input{width:100%;height:54px;border:1px solid var(--ol);border-radius:14px;background:transparent;color:var(--ink);font:18px ui-monospace,Menlo,monospace;padding:0 14px}input:focus{outline:2px solid var(--pri);outline-offset:-1px}
+button{width:100%;min-height:52px;border:0;border-radius:26px;font:600 16px system-ui,-apple-system,sans-serif;background:var(--pri);color:var(--onp);margin-top:14px}button.t{background:var(--sc);color:var(--osc)}button:disabled{opacity:.55}
+#er{color:var(--err);font-size:14px;margin:10px 0 0}
+</style></head><body><main>
+<img src="icon-180.png" alt=""><h1>サークル巡りマップ</h1>
+<div id="add" hidden><p class="sub">ホーム画面に追加して使います。パスワードは、追加した後に入れます。</p><div class="card"><ol><li>Safariの共有ボタン（四角から上向きの矢印）を押す<br><span class="sub">見あたらない時は「…」の中の「共有」です</span></li><li>「ホーム画面に追加」を押す<br><span class="sub">「Webアプリとして開く」は入れたままにします</span></li><li>右上の「追加」を押す</li><li>ホーム画面の「サークル巡り」を、<b>電波のある所で開き、パスワードを入れる</b><br><span class="sub">「オフラインの準備ができました」と出たら完了です（約34MB）</span></li></ol></div><button class="t" id="try">追加せずに試してみる</button></div>
+<form id="f" hidden><p class="sub">パスワードを知っている人だけが使えます。入れるのは最初の1回だけです。</p><div class="card"><label for="pw">パスワード</label><input id="pw" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><p id="er" role="alert" hidden></p><button id="go">開く</button></div></form>
+<noscript>JavaScript を入れてください。</noscript></main>
+<script>
+(function(){'use strict';
+const $=i=>document.getElementById(i),enc=new TextEncoder;
+const er=t=>{$('er').textContent=t||'';$('er').hidden=!t},form=()=>{$('add').hidden=true;$('f').hidden=false};
+const re=location.search==='?unlock';
+/* tools/lock.js と同じ整え方。大文字・全角・空白・ハイフンのちがいは気にしない */
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\-\u2010-\u2015\u2212]/g,'');
+const kv=f=>new Promise((z,x)=>{const r=indexedDB.open('circle-map',1);r.onupgradeneeded=()=>['kv','img','ocr'].forEach(s=>r.result.createObjectStore(s));r.onerror=()=>x(r.error);r.onsuccess=()=>{const d=r.result,t=d.transaction('kv','readwrite');f(t.objectStore('kv'));t.oncomplete=()=>{d.close();z()};t.onabort=t.onerror=()=>{d.close();x(t.error)}}});
+const u8=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function key(pw,h){const k=await crypto.subtle.importKey('raw',enc.encode(norm(pw)),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:u8(h.salt),iterations:h.iter},k,{name:'AES-GCM',length:256},false,['decrypt'])}
+async function unlock(pw){
+  let b;try{const r=await fetch('app.enc?'+Date.now(),{cache:'no-store'});if(!r.ok||/text\/html/.test(r.headers.get('content-type')||''))throw 0;b=new Uint8Array(await r.arrayBuffer())}catch(e){throw Error('読み込めませんでした。電波のある所で、もう一度お試しください。')}
+  const n=b.indexOf(10),head=b.subarray(0,n),h=JSON.parse(new TextDecoder().decode(head)),k=await key(pw,h);
+  try{await crypto.subtle.decrypt({name:'AES-GCM',iv:u8(h.iv),additionalData:head},k,b.subarray(n+1))}catch(e){throw Error('パスワードがちがいます。')}
+  try{await kv(s=>{s.put(k,'key');s.delete('relock')})}catch(e){throw Error('この端末に保存できませんでした。プライベートブラウズをやめて開いてください。')}
+  const r=await navigator.serviceWorker.register('sw.js');if(r.active&&!r.installing)await r.update().catch(()=>{});
+  const w=r.installing||r.waiting;if(w)await new Promise((z,x)=>{const f=()=>{if(w.state==='activated')z();else if(w.state==='redundant')x(Error('用意ができませんでした。少し待って、もう一度お試しください。'))};w.addEventListener('statechange',f);f()});
+  location.replace('./')}
+$('f').onsubmit=async e=>{e.preventDefault();const v=$('pw').value;if(!norm(v)){er('パスワードを入れてください。');return}er();$('go').disabled=true;$('go').textContent='確認しています…';try{await unlock(v)}catch(e){er(e&&e.message||'開けませんでした。');$('go').disabled=false;$('go').textContent='開く'}};
+$('try').onclick=()=>{try{sessionStorage.setItem('cm-try','1')}catch(e){}form();$('pw').focus()};
+if(!window.crypto||!crypto.subtle||!navigator.serviceWorker){form();er('この開き方では使えません。プライベートブラウズをやめるか、Safariで開いてください。');$('go').disabled=true}
+else if(navigator.standalone===false&&!re)$('add').hidden=false;else form();
+})();
+</script></body></html>
