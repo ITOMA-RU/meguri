@@ -1,12 +1,12 @@
 /* 電波がなくても開けるように、アプリの部品をiPhoneの中に置く。中身を変えたら V を上げる(tools/stamp.js が書き換える)
    文字の読み取りの部品(約33MB)は大きいので、ios.js が進み具合を見せながら別に入れる */
-const V='dac4518ff8',APP='app-'+V,OCR='ocr-1';
+const V='c700f71967',APP='app-'+V,OCR='ocr-1';
 const LIST=[];
 /* パスワード式で公開する時は、tools/lock.js が LOCK を 1 にし、部品を1つの暗号文 app.enc にまとめる。最初は lock.html が開いてしまっておく。
    新しい版は、lock.html が置いた鍵 (Cache の lock-1) を使って、ここで開く */
 const LOCK=1,KEYS='lock-1',u8=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),note=async(n,t)=>(await caches.open(KEYS)).put(registration.scope+n,new Response(t));
 async function unpack(){const q=await(await caches.open(KEYS)).match(registration.scope+'__key');/* 最初に公開した版は、鍵を IndexedDB に置いていた */const key=q?await crypto.subtle.importKey('raw',await q.arrayBuffer(),'AES-GCM',false,['decrypt']):await val('kv','key').catch(()=>0);if(!key){await note('__relock','1');throw Error('no key')}
-  const r=await fetch('app.enc?'+V,{cache:'reload'});if(!r.ok)throw Error('app.enc '+r.status);const b=new Uint8Array(await r.arrayBuffer()),n=b.indexOf(10),head=b.subarray(0,n),h=JSON.parse(new TextDecoder().decode(head));if(h.v!==V)throw Error('version '+h.v+' '+V);
+  /* 進まない電波なら、あきらめて今の版のままにする */const a=new AbortController,t=setTimeout(()=>a.abort(),90000),r=await fetch('app.enc?'+V,{cache:'reload',signal:a.signal});if(!r.ok)throw Error('app.enc '+r.status);const b=new Uint8Array(await r.arrayBuffer());clearTimeout(t);const n=b.indexOf(10),head=b.subarray(0,n),h=JSON.parse(new TextDecoder().decode(head));if(h.v!==V)throw Error('version '+h.v+' '+V);if(b.length!==n+1+h.n)throw Error('app.enc が途中で切れました');
   let p;try{p=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:u8(h.iv),additionalData:head},key,b.subarray(n+1)))}catch(e){/* パスワードが変わった。画面が聞き直す */await note('__relock','1');throw e}
   const m=new DataView(p.buffer).getUint32(0,true),c=await caches.open(APP),L=[];let at=4+m;for(const[name,type,len]of JSON.parse(new TextDecoder().decode(p.subarray(4,4+m)))){L.push([name==='./'?registration.scope:registration.scope+name,type,at,len]);at+=len}
   for(const[u,type,at,len]of L.slice(1).concat([L[0]]))await c.put(u,new Response(p.slice(at,at+len),{headers:{'content-type':type}}))}
